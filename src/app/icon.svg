@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <filter id="s" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#1e1c18" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="#ffffff" stroke="#e7e4dc" stroke-width="2" filter="url(#s)"/>
+  <g transform="translate(-1.5,0)" fill="#26262b" fill-rule="evenodd">
+    <path d="M20 16 H36 a11 11 0 0 1 0 22 H28 V48 H20 Z M28 22 V32 H36 a5 5 0 0 0 0-10 Z"/>
+  </g>
+</svg>

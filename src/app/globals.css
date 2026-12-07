@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── design tokens ─────────────────────────────────────────── */
+:root {
+  --app: #f7f6f2;
+  --card: #ffffff;
+  --card-2: #fbfaf7;
+  --ink: #26262b;
+  --muted: #71717a;
+  --line: #ebe9e3;
+  --primary: #6d5fce;
+  --primary-ink: #ffffff;
+  --lavender: #e9e4f8;
+  --lavender-deep: #7c6fd0;
+  --pink: #f9e4ed;
+  --pink-deep: #cf7ea6;
+  --sage: #e0ebe0;
+  --sage-deep: #6f9b73;
+  --blue: #dfeafa;
+  --blue-deep: #6b97cf;
+  --beige: #f2ebdd;
+  --beige-deep: #ab9774;
+  --danger: #c96a6a;
+  --danger-soft: #f9e6e6;
+  --amber: #c9973f;
+  --amber-soft: #f9f0dd;
+  --shadow-card: 0 1px 2px rgba(30, 28, 24, 0.04), 0 4px 16px rgba(30, 28, 24, 0.05);
+}
+
+.dark {
+  --app: #131316;
+  --card: #1c1c21;
+  --card-2: #222227;
+  --ink: #ececf0;
+  --muted: #9b9ba5;
+  --line: #2b2b32;
+  --primary: #8d81e3;
+  --primary-ink: #16151c;
+  --lavender: #2a2740;
+  --lavender-deep: #a99ef0;
+  --pink: #382530;
+  --pink-deep: #e2a4c1;
+  --sage: #233026;
+  --sage-deep: #93c099;
+  --blue: #202c3c;
+  --blue-deep: #93b8e4;
+  --beige: #322d24;
+  --beige-deep: #d0bd9a;
+  --danger: #e08a8a;
+  --danger-soft: #382426;
+  --amber: #dfb463;
+  --amber-soft: #342c1c;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-app: var(--app);
+  --color-card: var(--card);
+  --color-card2: var(--card-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-lavender: var(--lavender);
+  --color-lavender-deep: var(--lavender-deep);
+  --color-pink: var(--pink);
+  --color-pink-deep: var(--pink-deep);
+  --color-sage: var(--sage);
+  --color-sage-deep: var(--sage-deep);
+  --color-blue: var(--blue);
+  --color-blue-deep: var(--blue-deep);
+  --color-beige: var(--beige);
+  --color-beige-deep: var(--beige-deep);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --shadow-card: var(--shadow-card);
+  --radius-card: 1rem;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--app);
+  color: var(--ink);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── reusable component classes ────────────────────────────── */
+@layer components {
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    box-shadow: var(--shadow-card);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 0.7rem;
+    font-weight: 550;
+    font-size: 0.875rem;
+    padding: 0.5rem 0.9rem;
+    transition: all 0.15s ease;
+    cursor: pointer;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--ink);
+    color: var(--card);
+  }
+  .dark .btn-primary {
+    background: var(--primary);
+    color: var(--primary-ink);
+  }
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+    transform: translateY(-1px);
+  }
+  .btn-soft {
+    background: var(--lavender);
+    color: var(--lavender-deep);
+  }
+  .btn-soft:hover:not(:disabled) {
+    filter: brightness(0.97);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    border-color: var(--line);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--card-2);
+    color: var(--ink);
+  }
+  .btn-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .btn-danger:hover:not(:disabled) {
+    filter: brightness(0.97);
+  }
+  .input {
+    width: 100%;
+    background: var(--card-2);
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.9rem;
+    color: var(--ink);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .input:focus {
+    outline: none;
+    border-color: var(--lavender-deep);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--lavender-deep) 18%, transparent);
+  }
+  .input::placeholder {
+    color: color-mix(in srgb, var(--muted) 75%, transparent);
+  }
+  .label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--muted);
+    margin-bottom: 0.3rem;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    letter-spacing: 0.01em;
+  }
+}
+
+/* ── scrollbar & selection ─────────────────────────────────── */
+::selection {
+  background: color-mix(in srgb, var(--lavender-deep) 30%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 35%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 8px;
+}
+
+/* ── animations (restrained) ───────────────────────────────── */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-in {
+  animation: fadeUp 0.25s ease both;
+}
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+.shake {
+  animation: shake 0.3s ease;
+}
