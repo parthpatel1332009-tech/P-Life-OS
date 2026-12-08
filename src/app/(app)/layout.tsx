@@ -2,24 +2,71 @@ import { getMainUser } from "@/lib/db";
 import { resolveAuth } from "@/lib/auth";
 import AppShell from "@/components/AppShell";
 import LockScreen from "@/components/LockScreen";
+import InitError from "@/components/InitError";
 
 export const dynamic = "force-dynamic";
+
+/** Turn a raw initialization error into an actionable, non-sensitive message. */
+function classifyInitError(err: unknown): { message: string; code?: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const code = (err as { code?: string } | null)?.code;
+  const detail = code ? `${code}` : raw.slice(0, 160);
+
+  if (/DATABASE_URL is not set/i.test(raw)) {
+    return {
+      message:
+        "This deployment has no database connection string. In Vercel: Project → Settings → Environment Variables → add DATABASE_URL (Supabase transaction pooler, port 6543), scoped to Production, then redeploy.",
+      code: "DATABASE_URL_MISSING",
+    };
+  }
+  if (/tenant/i.test(raw)) {
+    return {
+      message:
+        "Supabase rejected the pooled connection (wrong pooler cluster or username). The username must be role.project-ref — e.g. p_life_os.gczbodnuxvwurpirenbw — and the host must be your project's pooler host.",
+      code: detail,
+    };
+  }
+  if (/password authentication|28P01|28000/i.test(raw)) {
+    return {
+      message: "The database password was rejected. Check the DATABASE_URL credentials in Vercel environment variables.",
+      code: detail,
+    };
+  }
+  if (/Schema setup failed/i.test(raw)) {
+    return {
+      message: "The database schema could not be set up. Check the server logs (Vercel → Logs) for the underlying database error.",
+      code: detail,
+    };
+  }
+  if (/Sample data seeding failed/i.test(raw)) {
+    return {
+      message: "Sample data could not be seeded. Check the server logs (Vercel → Logs) for the underlying database error.",
+      code: detail,
+    };
+  }
+  if (/ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|timeout|connection terminated|SUNREACH|getaddrinfo/i.test(raw)) {
+    return {
+      message:
+        "Could not reach the database. Verify the DATABASE_URL host and port — the Supabase transaction pooler uses port 6543.",
+      code: detail,
+    };
+  }
+  return {
+    message: "Initialization failed. Check the server logs (Vercel → Logs) for the full error.",
+    code: detail,
+  };
+}
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   let user;
   try {
     user = await getMainUser();
-  } catch {
-    // Database not ready yet (first request while schema bootstraps) — retry shortly.
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--app)] text-center">
-        <p className="text-sm font-medium text-[var(--muted)]">Preparing your personal space…</p>
-        <a href="/habits" className="btn btn-primary">
-          Retry now
-        </a>
-        <meta httpEquiv="refresh" content="2;url=/habits" />
-      </div>
-    );
+  } catch (err) {
+    // Log the real error so it shows up in Vercel runtime logs, then render a
+    // classified, actionable error screen with bounded retries (no infinite loops).
+    console.error("[P Life OS] personal space initialization failed:", err);
+    const { message, code } = classifyInitError(err);
+    return <InitError message={message} code={code} />;
   }
   const auth = await resolveAuth();
 

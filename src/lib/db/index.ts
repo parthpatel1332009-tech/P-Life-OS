@@ -11,21 +11,83 @@ export type Db = PgliteDatabase<typeof schema> | NodePgDatabase<typeof schema>;
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 
-function getPool(): Pool {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set");
-  return new Pool({
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function makePool(url: string): Pool {
+  const pool = new Pool({
     connectionString: url,
     max: 10,
+    // Fail fast with a clear error instead of hanging a serverless invocation.
+    connectionTimeoutMillis: 10_000,
     ssl: url.includes("localhost") || url.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
   });
+  // An idle-client error would otherwise crash the process (unhandled 'error' event).
+  pool.on("error", (err) => {
+    console.error("[P Life OS] idle pool client error:", errMsg(err));
+  });
+  return pool;
+}
+
+/**
+ * Supabase shared-pooler cluster index is per-project and cannot be derived
+ * from the region (aws-0 is NOT a safe default). When the configured cluster
+ * rejects the tenant, retry once on the sibling cluster in the same region.
+ * Only applies to `aws-N-….pooler.supabase.com` hosts; any other URL is tried as-is.
+ */
+function alternatePoolerUrl(url: string): string | null {
+  const m = url.match(/^(postgresql:\/\/[^@]+@)aws-(\d+)(-[^:@/]+\.pooler\.supabase\.com)(:\d+\/.*)$/i);
+  if (!m) return null;
+  const next = Number(m[2]) === 0 ? 1 : 0;
+  return `${m[1]}aws-${next}${m[3]}${m[4]}`;
+}
+
+/** Supabase pooler: "tenant/user … not found" means wrong cluster (or username). */
+function isTenantError(err: unknown): boolean {
+  return /tenant/i.test(errMsg(err));
 }
 
 async function createDb(): Promise<Db> {
-  if (process.env.DATABASE_URL) {
-    const pool = getPool();
+  const url = process.env.DATABASE_URL;
+  if (url) {
+    // Preflight the connection so failures surface with a clear message and so a
+    // wrong Supabase pooler cluster is corrected automatically before first use.
+    const alternate = alternatePoolerUrl(url);
+    const pool = makePool(url);
+    try {
+      await pool.query("SELECT 1");
+    } catch (err) {
+      await pool.end().catch(() => {});
+      if (!alternate) throw err;
+      const altPool = makePool(alternate);
+      try {
+        await altPool.query("SELECT 1");
+        console.warn(
+          "[P Life OS] configured pooler cluster was rejected; using alternate cluster:",
+          new URL(alternate).host
+        );
+        return drizzlePg(altPool, { schema });
+      } catch (altErr) {
+        await altPool.end().catch(() => {});
+        // If the original failed on tenant routing, the alternate got further —
+        // report its (more accurate) error; otherwise report the original.
+        throw isTenantError(err) ? altErr : err;
+      }
+    }
     return drizzlePg(pool, { schema });
   }
+
+  if (process.env.VERCEL) {
+    // Never fall back to PGlite on Vercel: /var/task is read-only (mkdir throws)
+    // and an ephemeral WASM database would silently lose all data per cold start.
+    throw new Error(
+      "DATABASE_URL is not set. In Vercel: Project → Settings → Environment Variables → " +
+        'add DATABASE_URL with your Supabase transaction-pooler connection string (port 6543), ' +
+        "scope it to Production, and redeploy."
+    );
+  }
+
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const pglite = new PGlite(path.join(DATA_DIR, "pglite"));
   await pglite.waitReady;
@@ -46,37 +108,45 @@ async function ensureSchema(db: Db): Promise<void> {
     }
   };
 
-  await exec(DDL);
+  try {
+    await exec(DDL);
+  } catch (err) {
+    throw new Error(`Schema setup failed: ${errMsg(err)}`);
+  }
 
-  // First run: create the single app user + sample data.
-  const existing = await (db as any).select().from(schema.users).limit(1);
-  if (existing.length === 0) {
-    const [user] = await (db as any)
-      .insert(schema.users)
-      .values({})
-      .returning();
-    const today = new Date().toISOString().slice(0, 10);
-    await (db as any).insert(schema.habits).values(
-      SAMPLE_HABITS.map((h, i) => ({
-        userId: user.id,
-        name: h.name,
-        category: h.category,
-        target: h.target || null,
-        reminderTime: h.reminderTime || null,
-        startDate: today,
-        color: h.color,
-        sortOrder: i,
-      }))
-    );
-    await (db as any).insert(schema.rules).values(
-      SAMPLE_RULES.map((text, i) => ({ userId: user.id, text, sortOrder: i }))
-    );
-    await (db as any).insert(schema.profiles).values({ userId: user.id });
-  } else {
-    const profiles = await (db as any).select().from(schema.profiles).limit(1);
-    if (profiles.length === 0) {
-      await (db as any).insert(schema.profiles).values({ userId: existing[0].id });
+  try {
+    // First run: create the single app user + sample data.
+    const existing = await (db as any).select().from(schema.users).limit(1);
+    if (existing.length === 0) {
+      const [user] = await (db as any)
+        .insert(schema.users)
+        .values({})
+        .returning();
+      const today = new Date().toISOString().slice(0, 10);
+      await (db as any).insert(schema.habits).values(
+        SAMPLE_HABITS.map((h, i) => ({
+          userId: user.id,
+          name: h.name,
+          category: h.category,
+          target: h.target || null,
+          reminderTime: h.reminderTime || null,
+          startDate: today,
+          color: h.color,
+          sortOrder: i,
+        }))
+      );
+      await (db as any).insert(schema.rules).values(
+        SAMPLE_RULES.map((text, i) => ({ userId: user.id, text, sortOrder: i }))
+      );
+      await (db as any).insert(schema.profiles).values({ userId: user.id });
+    } else {
+      const profiles = await (db as any).select().from(schema.profiles).limit(1);
+      if (profiles.length === 0) {
+        await (db as any).insert(schema.profiles).values({ userId: existing[0].id });
+      }
     }
+  } catch (err) {
+    throw new Error(`Sample data seeding failed: ${errMsg(err)}`);
   }
 }
 
