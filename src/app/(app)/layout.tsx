@@ -33,9 +33,11 @@ function classifyInitError(err: unknown): { message: string; code?: string } {
     };
   }
   if (/invalid url|err_invalid_url/i.test(raw)) {
+    const received = raw.match(/\(received: .*\)/)?.[0] ?? "";
     return {
       message:
-        "DATABASE_URL isn't a valid connection string. It must look like postgresql://USER:PASSWORD@HOST:6543/postgres — check for stray spaces, quotes, or a broken port number, then save and redeploy.",
+        "DATABASE_URL isn't a valid connection string. It must look like postgresql://USER:PASSWORD@HOST:6543/postgres — fix the structural issue below (spaces, quotes, placeholders, or port), save the variable in Vercel, and redeploy. " +
+        received,
       code: "ERR_INVALID_URL",
     };
   }
