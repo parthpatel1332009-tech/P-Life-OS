@@ -48,8 +48,34 @@ function normalizeDbUrl(raw: string): string {
   const candidates: string[] = [base];
   const nospace = base.replace(/\s+/g, "");
   if (nospace !== base) candidates.push(nospace);
+  // Invisible format characters (zero-width spaces, BOM, soft hyphen…) break
+  // URL parsing while rendering as a perfectly normal string.
+  const nocf = base.replace(/\p{Cf}/gu, "");
+  if (nocf !== base) candidates.push(nocf);
   for (const c of [...candidates]) {
     if (!/^postgres/i.test(c) && c.includes("@")) candidates.push(`postgresql://${c}`);
+  }
+  // Password containing unencoded authority-breaking characters (#, ?, /, @…):
+  // percent-encode the password segment (pg decodes it again before auth).
+  for (const c of [...candidates]) {
+    if (!/^postgres/i.test(c)) continue;
+    const schemeEnd = c.indexOf("//") + 2;
+    const lastAt = c.lastIndexOf("@");
+    if (schemeEnd >= 2 && lastAt > schemeEnd) {
+      const userinfo = c.slice(schemeEnd, lastAt);
+      const rest = c.slice(lastAt + 1);
+      const colon = userinfo.indexOf(":");
+      if (colon > -1) {
+        const rebuilt =
+          c.slice(0, schemeEnd) +
+          userinfo.slice(0, colon) +
+          ":" +
+          encodeURIComponent(userinfo.slice(colon + 1)) +
+          "@" +
+          rest;
+        if (rebuilt !== c) candidates.push(rebuilt);
+      }
+    }
   }
 
   // 1) any candidate that parses as-is wins
