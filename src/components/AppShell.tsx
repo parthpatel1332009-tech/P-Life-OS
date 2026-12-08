@@ -170,6 +170,12 @@ export default function AppShell({
   /* sidebar state persists */
   useEffect(() => {
     setCollapsed(localStorage.getItem("plos-sidebar") === "1");
+    // Initialization succeeded — clear the InitError auto-retry counter.
+    try {
+      sessionStorage.removeItem("plosInitRetries");
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const toggleCollapsed = () => {
