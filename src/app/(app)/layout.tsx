@@ -27,9 +27,11 @@ function classifyInitError(err: unknown): { message: string; code?: string } {
     };
   }
   if (/password authentication|28P01|28000/i.test(raw)) {
+    // pg's message names the username but never the password — safe to show.
     return {
-      message: "The database password was rejected. Check the DATABASE_URL credentials in Vercel environment variables.",
-      code: detail,
+      message:
+        "Supabase rejected the database credentials. In Vercel → Settings → Environment Variables, set DATABASE_URL to the full transaction-pooler connection string: username p_life_os.gczbodnuxvwurpirenbw, host aws-0-ap-southeast-2.pooler.supabase.com, port 6543 — then redeploy.",
+      code: raw.slice(0, 160),
     };
   }
   if (/invalid url|err_invalid_url/i.test(raw)) {
