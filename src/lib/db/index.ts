@@ -15,25 +15,58 @@ function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** Mask the password segment of a connection string for safe display/logging. */
+function maskDbUrl(u: string): string {
+  const hasScheme = /^postgres/i.test(u);
+  if (u.includes("@")) {
+    // Mask everything between the first ":" after the user segment and the
+    // last "@" (greedy — passwords may contain "@").
+    return hasScheme
+      ? u.replace(/^(postgres(?:ql)?:\/\/[^:\/@]+):.*@/, "$1:***@")
+      : u.replace(/^([^:\/@\s]+):.*@/, "$1:***@");
+  }
+  // No "@": the segment after the first ":" is ambiguous (password with the
+  // host missing, or a broken port). Mask it — never risk showing a password.
+  return hasScheme
+    ? u.replace(/^(postgres(?:ql)?:\/\/[^:\/@]+):.+$/, "$1:***")
+    : u.replace(/^([^:\/@\s]+):.+$/, "$1:***");
+}
+
 /**
- * Make a pasted DATABASE_URL parseable when possible:
- * trim whitespace, strip surrounding quotes, and repair a broken port on
- * known Supabase hosts (pooler → 6543, direct → 5432). Returns the original
- * string when nothing applies so the caller surfaces a precise error.
+ * Make a pasted DATABASE_URL parseable when possible. Candidates are tried
+ * in order: as-is (trimmed/unquoted), whitespace stripped, missing scheme
+ * added, and — for known Supabase hosts — a rebuilt port (pooler → 6543,
+ * direct → 5432). Returns the original string when nothing parses so the
+ * caller can surface a precise, masked error.
  */
 function normalizeDbUrl(raw: string): string {
-  let u = raw.trim();
-  if ((u.startsWith('"') && u.endsWith('"')) || (u.startsWith("'") && u.endsWith("'"))) {
-    u = u.slice(1, -1).trim();
+  let base = raw.trim();
+  if ((base.startsWith('"') && base.endsWith('"')) || (base.startsWith("'") && base.endsWith("'"))) {
+    base = base.slice(1, -1).trim();
   }
-  try {
-    new URL(u);
-    return u;
-  } catch {
-    /* repair below */
+
+  const candidates: string[] = [base];
+  const nospace = base.replace(/\s+/g, "");
+  if (nospace !== base) candidates.push(nospace);
+  for (const c of [...candidates]) {
+    if (!/^postgres/i.test(c) && c.includes("@")) candidates.push(`postgresql://${c}`);
   }
-  const m = u.match(/^(postgresql:\/\/[^@/]+@)([^/?#]+)([/?#].*)?$/);
-  if (m) {
+
+  // 1) any candidate that parses as-is wins
+  for (const c of candidates) {
+    try {
+      new URL(c);
+      if (c !== base) console.warn("[P Life OS] normalized DATABASE_URL (scheme/whitespace repair applied)");
+      return c;
+    } catch {
+      /* try next */
+    }
+  }
+
+  // 2) rebuild a broken port on known Supabase hosts
+  for (const c of candidates) {
+    const m = c.match(/^(postgresql:\/\/[^@/]+@)([^/?#]+)([/?#].*)?$/);
+    if (!m) continue;
     const rest = m[3] || "";
     const authority = m[2];
     const lastColon = authority.lastIndexOf(":");
@@ -44,14 +77,15 @@ function normalizeDbUrl(raw: string): string {
       const rebuilt = `${m[1]}${hostname}:${port}${tail}`;
       try {
         new URL(rebuilt);
-        console.warn("[P Life OS] repaired malformed DATABASE_URL port →", `${hostname}:${port}`);
+        console.warn("[P Life OS] repaired malformed DATABASE_URL →", `${hostname}:${port}`);
         return rebuilt;
       } catch {
-        /* fall through */
+        /* try next */
       }
     }
   }
-  return u;
+
+  return base;
 }
 
 function makePool(url: string): Pool {
@@ -91,6 +125,15 @@ async function createDb(): Promise<Db> {
   const rawUrl = process.env.DATABASE_URL;
   const url = rawUrl ? normalizeDbUrl(rawUrl) : undefined;
   if (url) {
+    try {
+      new URL(url);
+    } catch {
+      // Surface the exact (password-masked) value we received so the owner can
+      // see the structural defect without the secret ever being displayed.
+      const err = new Error(`Invalid URL (received: ${maskDbUrl(url)})`);
+      (err as NodeJS.ErrnoException).code = "ERR_INVALID_URL";
+      throw err;
+    }
     // Preflight the connection so failures surface with a clear message and so a
     // wrong Supabase pooler cluster is corrected automatically before first use.
     const alternate = alternatePoolerUrl(url);
