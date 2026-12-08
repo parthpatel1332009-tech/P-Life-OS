@@ -32,6 +32,13 @@ function classifyInitError(err: unknown): { message: string; code?: string } {
       code: detail,
     };
   }
+  if (/invalid url|err_invalid_url/i.test(raw)) {
+    return {
+      message:
+        "DATABASE_URL isn't a valid connection string. It must look like postgresql://USER:PASSWORD@HOST:6543/postgres — check for stray spaces, quotes, or a broken port number, then save and redeploy.",
+      code: "ERR_INVALID_URL",
+    };
+  }
   if (/Schema setup failed/i.test(raw)) {
     return {
       message: "The database schema could not be set up. Check the server logs (Vercel → Logs) for the underlying database error.",
