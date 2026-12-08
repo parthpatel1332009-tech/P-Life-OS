@@ -15,6 +15,45 @@ function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * Make a pasted DATABASE_URL parseable when possible:
+ * trim whitespace, strip surrounding quotes, and repair a broken port on
+ * known Supabase hosts (pooler → 6543, direct → 5432). Returns the original
+ * string when nothing applies so the caller surfaces a precise error.
+ */
+function normalizeDbUrl(raw: string): string {
+  let u = raw.trim();
+  if ((u.startsWith('"') && u.endsWith('"')) || (u.startsWith("'") && u.endsWith("'"))) {
+    u = u.slice(1, -1).trim();
+  }
+  try {
+    new URL(u);
+    return u;
+  } catch {
+    /* repair below */
+  }
+  const m = u.match(/^(postgresql:\/\/[^@/]+@)([^/?#]+)([/?#].*)?$/);
+  if (m) {
+    const rest = m[3] || "";
+    const authority = m[2];
+    const lastColon = authority.lastIndexOf(":");
+    const hostname = lastColon > 0 ? authority.slice(0, lastColon) : authority;
+    if (/pooler\.supabase\.com$/i.test(hostname) || /supabase\.co$/i.test(hostname)) {
+      const port = /pooler\.supabase\.com$/i.test(hostname) ? "6543" : "5432";
+      const tail = rest.startsWith("/") || rest.startsWith("?") || rest.startsWith("#") ? rest : "/postgres";
+      const rebuilt = `${m[1]}${hostname}:${port}${tail}`;
+      try {
+        new URL(rebuilt);
+        console.warn("[P Life OS] repaired malformed DATABASE_URL port →", `${hostname}:${port}`);
+        return rebuilt;
+      } catch {
+        /* fall through */
+      }
+    }
+  }
+  return u;
+}
+
 function makePool(url: string): Pool {
   const pool = new Pool({
     connectionString: url,
@@ -49,7 +88,8 @@ function isTenantError(err: unknown): boolean {
 }
 
 async function createDb(): Promise<Db> {
-  const url = process.env.DATABASE_URL;
+  const rawUrl = process.env.DATABASE_URL;
+  const url = rawUrl ? normalizeDbUrl(rawUrl) : undefined;
   if (url) {
     // Preflight the connection so failures surface with a clear message and so a
     // wrong Supabase pooler cluster is corrected automatically before first use.
